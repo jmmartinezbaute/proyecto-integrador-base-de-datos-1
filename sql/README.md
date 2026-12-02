@@ -18,7 +18,7 @@ Sobre una base vacía, en este orden:
 | 6 | `migraciones/006_salud.sql` | certificado_medico, lesion, evaluacion_fisica |
 | 7 | `migraciones/007_torneos.sql` | torneo, partido, convocatoria |
 | 8 | `semillas/datos_semilla.sql` | Datos ficticios para probar |
-| 9 | `pruebas/pruebas_errores.sql` | Pruebas de las restricciones (ejecutar una por una) |
+| 9 | `pruebas/pruebas_errores.sql` | Pruebas de las restricciones: 27 deben fallar (ejecutar una por una) y 4 deben funcionar |
 
 Para volver a empezar desde cero: `reiniciar.sql` (borra las 27 tablas en orden inverso).
 
@@ -27,6 +27,7 @@ Para volver a empezar desde cero: `reiniciar.sql` (borra las 27 tablas en orden 
 - Estados de dos valores como `BOOLEAN` (`activo`, `activa`, `anulado`).
 - Algunas claves foráneas pasan de `RESTRICT` a `CASCADE`, y `lesion → entrenamiento` a `SET NULL`.
 - Texto libre reemplazado por 6 tablas catálogo: parentesco, tipo de escenario, sede, tipo de lesión, EPS y equipo rival.
+- `parentesco` pasa de `estudiante` a `acudiente` (`acudiente.id_parentesco`, obligatorio): si cambia el acudiente de un estudiante ya no queda un parentesco desactualizado.
 - Género en un carácter (`M`, `F`, `O`); nivel de certificación como número del 1 al 3.
 - Se quitan datos que no se usan (estado de persona, RH, ocupación, entidad emisora) y los que se pueden calcular (estado de la lesión, pago vencido, fecha de ingreso al club, condición local/visitante, nombre del grupo).
 - Nuevas restricciones `UNIQUE` contra registros duplicados.

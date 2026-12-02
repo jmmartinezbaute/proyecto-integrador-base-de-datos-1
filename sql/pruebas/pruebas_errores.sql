@@ -63,9 +63,9 @@ VALUES (99, 3, NULL, 2026, 12, 100000.00, 20000.00, '2026-12-05', 'PENDIENTE');
 INSERT INTO persona (id_persona, tipo_documento, num_documento, nombres, apellidos, fecha_nacimiento, genero, direccion)
 VALUES (99, 'CC', '1065009999', 'Persona', 'Prueba', '1990-01-01', 'X', 'Calle 1 # 1-1');
 
--- PRUEBA 12 - Catálogo (fk_estudiante_parentesco) - SQLSTATE 23503
+-- PRUEBA 12 - Catálogo (fk_acudiente_parentesco) - SQLSTATE 23503
 -- El parentesco 99 no existe en la lista.
-UPDATE estudiante SET id_parentesco = 99 WHERE id_estudiante = 21;
+UPDATE acudiente SET id_parentesco = 99 WHERE id_acudiente = 11;
 
 -- PRUEBA 13 - Catálogo en uso (fk_lesion_tipo, RESTRICT) - SQLSTATE 23503
 -- 'Esguince' lo usa la lesión 1; se desactiva (activo = FALSE), no se borra.
@@ -93,15 +93,58 @@ VALUES (99, 21, '2026-01-10', '2027-01-10', 'APTO');
 UPDATE lesion SET fecha_alta = '2026-09-01' WHERE id_lesion = 2;
 
 
+-- PRUEBA 19 - Parentesco obligatorio en acudiente (NOT NULL) - SQLSTATE 23502
+-- La persona 1 existe; se intenta registrarla como acudiente sin parentesco.
+INSERT INTO acudiente (id_acudiente, id_parentesco) VALUES (1, NULL);
+
+-- PRUEBA 20 - RN-02 (ck_estudiante_acudiente) - SQLSTATE 23514
+-- Nadie es su propio acudiente.
+UPDATE estudiante SET id_acudiente = 21 WHERE id_estudiante = 21;
+
+-- PRUEBA 21 - Catálogo (fk_escenario_tipo) - SQLSTATE 23503
+-- El tipo de escenario 99 no existe en la lista.
+INSERT INTO escenario (id_escenario, id_tipo_escenario, id_sede, nombre)
+VALUES (99, 99, 1, 'Escenario de Prueba');
+
+-- PRUEBA 22 - Cupo del grupo (ck_grupo_cupo) - SQLSTATE 23514
+-- El cupo máximo debe ser mayor que 0.
+INSERT INTO grupo (id_grupo, id_deporte, id_categoria, id_entrenador, seccion, cupo_maximo)
+VALUES (99, 1, 1, 1, 'Z', 0);
+
+-- PRUEBA 23 - RN-05 (uq_grupo_seccion) - SQLSTATE 23505
+-- Fútbol (1) Sub-12 (3) sección A ya existe (grupo 1).
+INSERT INTO grupo (id_grupo, id_deporte, id_categoria, id_entrenador, seccion, cupo_maximo)
+VALUES (99, 1, 3, 1, 'A', 10);
+
+-- PRUEBA 24 - PAGADO exige fecha_pago (ck_pago_estado_datos) - SQLSTATE 23514
+-- Tiene método de pago pero no fecha_pago.
+INSERT INTO pago (id_pago, id_inscripcion, periodo_anio, periodo_mes, valor, fecha_vencimiento, metodo_pago, estado)
+VALUES (99, 3, 2026, 12, 120000.00, '2026-12-05', 'EFECTIVO', 'PAGADO');
+
+-- PRUEBA 25 - RN-06 (fk_grupo_entrenador, RESTRICT) - SQLSTATE 23503
+-- Borrar a la persona 1 borraría en cascada su rol de entrenador, pero el
+-- entrenador 1 tiene grupos a cargo (RESTRICT) y se cancela todo el borrado.
+DELETE FROM persona WHERE id_persona = 1;
+
+-- PRUEBA 26 - Tipo BOOLEAN (activo) - SQLSTATE 22P02
+-- Un estado de dos valores solo acepta TRUE o FALSE.
+UPDATE estudiante SET activo = 'quizas' WHERE id_estudiante = 21;
+
+-- PRUEBA 27 - Tipo CHAR(1) (persona.genero) - SQLSTATE 22001
+-- Dos caracteres no caben en CHAR(1).
+INSERT INTO persona (id_persona, tipo_documento, num_documento, nombres, apellidos, fecha_nacimiento, genero, direccion)
+VALUES (99, 'CC', '1065009998', 'Persona', 'Prueba', '1990-01-01', 'MM', 'Calle 1 # 1-1');
+
+
 -- =====================================================================
 -- PARTE 2 - CASCADE Y SET NULL (deben funcionar)
 -- =====================================================================
 
--- PRUEBA 19 - CASCADE: una persona registrada por error, sin historial
+-- PRUEBA 28 - CASCADE: una persona registrada por error, sin historial
 BEGIN;
 INSERT INTO persona (id_persona, tipo_documento, num_documento, nombres, apellidos, fecha_nacimiento, genero, direccion)
 VALUES (98, 'TI', '1100209998', 'Registro', 'Por Error', '2015-05-05', 'M', 'Calle 2 # 2-2');
-INSERT INTO estudiante (id_estudiante, id_acudiente, id_parentesco, id_eps) VALUES (98, 11, 1, 3);
+INSERT INTO estudiante (id_estudiante, id_acudiente, id_eps) VALUES (98, 11, 3);
 INSERT INTO certificado_medico (id_certificado, id_estudiante, fecha_expedicion, fecha_vencimiento, concepto)
 VALUES (98, 98, '2026-11-01', '2027-11-01', 'APTO');
 
@@ -111,11 +154,31 @@ SELECT (SELECT COUNT(*) FROM estudiante WHERE id_estudiante = 98) AS estudiantes
        (SELECT COUNT(*) FROM certificado_medico WHERE id_estudiante = 98) AS certificados;
 ROLLBACK;
 
--- PRUEBA 20 - SET NULL: se borra un entrenamiento que tiene una lesión asociada
+-- PRUEBA 29 - SET NULL: se borra un entrenamiento que tiene una lesión asociada
 BEGIN;
 DELETE FROM entrenamiento WHERE id_entrenamiento = 1;
 -- Resultado esperado: la lesión 1 sigue existiendo con id_entrenamiento NULL,
 -- y la asistencia de esa sesión se borró en cascada (0)
 SELECT id_lesion, id_entrenamiento FROM lesion WHERE id_lesion = 1;
 SELECT COUNT(*) AS asistencias_sesion_1 FROM asistencia WHERE id_entrenamiento = 1;
+ROLLBACK;
+
+-- PRUEBA 30 - CASCADE: el entrenador es una especialización de persona y no existe sin ella
+BEGIN;
+INSERT INTO persona (id_persona, tipo_documento, num_documento, nombres, apellidos, fecha_nacimiento, genero, direccion)
+VALUES (97, 'CC', '1065009997', 'Entrenador', 'De Prueba', '1990-01-01', 'M', 'Calle 3 # 3-3');
+INSERT INTO entrenador (id_entrenador, nivel_certificacion, salario, fecha_ingreso)
+VALUES (97, 1, 2400000.00, '2026-11-01');
+
+DELETE FROM persona WHERE id_persona = 97;
+-- Resultado esperado: 0 (el entrenador se borró en cascada junto con la persona)
+SELECT COUNT(*) AS entrenadores FROM entrenador WHERE id_entrenador = 97;
+ROLLBACK;
+
+-- PRUEBA 31 - El nombre del grupo (sección) se puede repetir en otro deporte/categoría
+BEGIN;
+INSERT INTO grupo (id_grupo, id_deporte, id_categoria, id_entrenador, seccion, cupo_maximo)
+VALUES (97, 4, 1, 4, 'A', 10);
+-- Resultado esperado: 8 (los 7 grupos de la semilla con sección 'A' + este; sin error)
+SELECT COUNT(*) AS grupos_seccion_a FROM grupo WHERE seccion = 'A';
 ROLLBACK;

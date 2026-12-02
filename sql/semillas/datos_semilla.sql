@@ -105,26 +105,27 @@ INSERT INTO entrenador (id_entrenador, nivel_certificacion, salario, fecha_ingre
 (4, 2, 2700000.00, '2019-08-20', TRUE),
 (5, 1, 2400000.00, '2023-05-02', TRUE);
 
-INSERT INTO acudiente (id_acudiente, telefono_alterno) VALUES
-(11,  '3104445511'),
-(12,  '3104445512'),
-(13,  '3104445513'),
-(14,  NULL),
-(15,  '3104445515'),
-(111, '3104445611'),
-(112, NULL);
+-- id_parentesco: 1 Madre, 2 Padre, 4 Tío(a). El parentesco es del acudiente.
+INSERT INTO acudiente (id_acudiente, id_parentesco, telefono_alterno) VALUES
+(11,  1, '3104445511'),
+(12,  2, '3104445512'),
+(13,  1, '3104445513'),
+(14,  2, NULL),
+(15,  4, '3104445515'),
+(111, 2, '3104445611'),
+(112, 1, NULL);
 
--- id_parentesco: 1 Madre, 2 Padre, 4 Tío(a) | id_eps: 1 Nueva EPS, 2 Sanitas, 3 Salud Total
-INSERT INTO estudiante (id_estudiante, id_acudiente, id_parentesco, id_eps, activo) VALUES
-(21,  11,   1,    3, TRUE),
-(22,  11,   1,    3, TRUE),
-(23,  12,   2,    1, TRUE),
-(24,  13,   1,    2, TRUE),
-(25,  14,   2,    3, TRUE),
-(26,  NULL, NULL, 2, TRUE),   -- mayor de edad, sin acudiente
-(27,  13,   4,    1, TRUE),
-(121, 111,  2,    1, TRUE),
-(122, 112,  1,    3, TRUE);
+-- id_eps: 1 Nueva EPS, 2 Sanitas, 3 Salud Total
+INSERT INTO estudiante (id_estudiante, id_acudiente, id_eps, activo) VALUES
+(21,  11,   3, TRUE),
+(22,  11,   3, TRUE),
+(23,  12,   1, TRUE),
+(24,  13,   2, TRUE),
+(25,  14,   3, TRUE),
+(26,  NULL, 2, TRUE),   -- mayor de edad, sin acudiente
+(27,  15,   1, TRUE),   -- su acudiente es la tía (15); antes figuraba con 13, que es madre de 24
+(121, 111,  1, TRUE),
+(122, 112,  3, TRUE);
 
 -- ---------------------------------------------------------------------
 -- Oferta deportiva

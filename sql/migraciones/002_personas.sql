@@ -39,16 +39,18 @@ CREATE TABLE entrenador (
 
 CREATE TABLE acudiente (
     id_acudiente     INTEGER     NOT NULL,
+    id_parentesco    SMALLINT    NOT NULL,     -- lista controlada (tabla parentesco); vive aquí, no en estudiante
     telefono_alterno VARCHAR(20),              -- segundo contacto de emergencia
     CONSTRAINT pk_acudiente PRIMARY KEY (id_acudiente),
     CONSTRAINT fk_acudiente_persona FOREIGN KEY (id_acudiente)
-        REFERENCES persona (id_persona) ON DELETE CASCADE
+        REFERENCES persona (id_persona) ON DELETE CASCADE,
+    CONSTRAINT fk_acudiente_parentesco FOREIGN KEY (id_parentesco)
+        REFERENCES parentesco (id_parentesco) ON DELETE RESTRICT
 );
 
 CREATE TABLE estudiante (
     id_estudiante INTEGER  NOT NULL,
-    id_acudiente  INTEGER,
-    id_parentesco SMALLINT,
+    id_acudiente  INTEGER,                     -- NULL = mayor de edad sin acudiente
     id_eps        SMALLINT,                    -- opcional
     activo        BOOLEAN  NOT NULL DEFAULT TRUE,   -- RN-03
     CONSTRAINT pk_estudiante PRIMARY KEY (id_estudiante),
@@ -57,13 +59,9 @@ CREATE TABLE estudiante (
     -- RN-04: no se borra un acudiente con deportistas a cargo
     CONSTRAINT fk_estudiante_acudiente FOREIGN KEY (id_acudiente)
         REFERENCES acudiente (id_acudiente) ON DELETE RESTRICT,
-    CONSTRAINT fk_estudiante_parentesco FOREIGN KEY (id_parentesco)
-        REFERENCES parentesco (id_parentesco) ON DELETE RESTRICT,
     CONSTRAINT fk_estudiante_eps FOREIGN KEY (id_eps)
         REFERENCES eps (id_eps) ON DELETE RESTRICT,
-    -- RN-02: acudiente y parentesco van juntos; nadie es su propio acudiente
+    -- RN-02: nadie es su propio acudiente (el parentesco ahora depende del acudiente)
     CONSTRAINT ck_estudiante_acudiente CHECK (
-        (id_acudiente IS NULL AND id_parentesco IS NULL)
-        OR (id_acudiente IS NOT NULL AND id_parentesco IS NOT NULL
-            AND id_acudiente <> id_estudiante))
+        id_acudiente IS NULL OR id_acudiente <> id_estudiante)
 );
