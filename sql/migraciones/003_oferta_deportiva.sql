@@ -30,7 +30,7 @@ CREATE TABLE grupo (
         REFERENCES deporte (id_deporte) ON DELETE RESTRICT,
     CONSTRAINT fk_grupo_categoria FOREIGN KEY (id_categoria)
         REFERENCES categoria (id_categoria) ON DELETE RESTRICT,
-    -- RN-06: hay que reasignar el grupo antes de retirar al entrenador
+    -- RN-06: un entrenador principal por grupo; RN-03: no se borra un entrenador con grupos a cargo
     CONSTRAINT fk_grupo_entrenador FOREIGN KEY (id_entrenador)
         REFERENCES entrenador (id_entrenador) ON DELETE RESTRICT,
     -- RN-05: no se repite la sección en la misma combinación deporte-categoría

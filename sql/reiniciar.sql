@@ -1,6 +1,6 @@
 -- =====================================================================
 -- REINICIAR LA BASE
--- Borra las 27 tablas en orden inverso al de creación.
+-- Borra las 28 tablas en orden inverso al de creación.
 -- Solo para volver a empezar desde cero en un entorno de pruebas.
 -- =====================================================================
 
@@ -25,6 +25,7 @@ DROP TABLE IF EXISTS horario_grupo;
 DROP TABLE IF EXISTS grupo;
 DROP TABLE IF EXISTS escenario;
 -- 002
+DROP TABLE IF EXISTS estudiante_acudiente;
 DROP TABLE IF EXISTS estudiante;
 DROP TABLE IF EXISTS acudiente;
 DROP TABLE IF EXISTS entrenador;
