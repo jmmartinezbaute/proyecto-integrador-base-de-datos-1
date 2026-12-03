@@ -80,7 +80,7 @@ CREATE TABLE pago (
         REFERENCES beca_inscripcion (id_beca_inscripcion) ON DELETE RESTRICT,
     -- RN-09: no se cobra dos veces el mismo período
     CONSTRAINT uq_pago_periodo UNIQUE (id_inscripcion, periodo_anio, periodo_mes),
-    CONSTRAINT ck_pago_anio CHECK (periodo_anio > 0),
+    CONSTRAINT ck_pago_anio CHECK (periodo_anio BETWEEN 2020 AND 2100),
     CONSTRAINT ck_pago_mes CHECK (periodo_mes BETWEEN 1 AND 12),
     -- RN-10
     CONSTRAINT ck_pago_valor CHECK (valor > 0),
