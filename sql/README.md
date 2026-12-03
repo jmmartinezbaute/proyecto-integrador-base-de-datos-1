@@ -19,6 +19,10 @@ Sobre una base vacía, en este orden:
 | 7 | `migraciones/007_torneos.sql` | torneo, partido, convocatoria |
 | 8 | `semillas/datos_semilla.sql` | Datos ficticios para probar |
 | 9 | `pruebas/pruebas_errores.sql` | Pruebas de las restricciones: 28 deben fallar (ejecutar una por una) y 5 deben funcionar |
+| 10 | `consultas/consultas_negocio.sql` | Banco de 8 consultas de negocio (Entrega 2) |
+| 11 | `complemento/010_procedimientos.sql` | Procedimientos almacenados (`registrar_inscripcion`, `registrar_pago`, `cancelar_inscripcion`) |
+| 12 | `complemento/011_disparadores.sql` | Disparadores de cupo, edad deportiva y protección de pagos |
+| 13 | `complemento/012_transacciones.sql` | Pruebas comentadas de transacciones y niveles de aislamiento |
 
 Para volver a empezar desde cero: `reiniciar.sql` (borra las 28 tablas en orden inverso).
 
