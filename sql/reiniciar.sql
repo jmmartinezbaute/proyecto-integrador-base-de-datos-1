@@ -1,8 +1,26 @@
 -- =====================================================================
 -- REINICIAR LA BASE
--- Borra las 28 tablas en orden inverso al de creación.
+-- Borra todo lo que crea el proyecto, en orden inverso al de creación:
+-- disparadores, funciones, procedimientos, la bitácora y las 28 tablas.
 -- Solo para volver a empezar desde cero en un entorno de pruebas.
+-- Se puede ejecutar también sobre una base vacía (IF EXISTS).
 -- =====================================================================
+
+-- 011 - Disparadores: primero el disparador y después su función
+DROP TRIGGER IF EXISTS trg_bitacora_pago ON pago;
+DROP TRIGGER IF EXISTS trg_proteger_pago ON pago;
+DROP TRIGGER IF EXISTS trg_validar_edad ON inscripcion;
+DROP TRIGGER IF EXISTS trg_validar_cupo ON inscripcion;
+DROP FUNCTION IF EXISTS fn_registrar_bitacora_pago();
+DROP FUNCTION IF EXISTS fn_proteger_pago();
+DROP FUNCTION IF EXISTS fn_validar_edad();
+DROP FUNCTION IF EXISTS fn_validar_cupo();
+DROP TABLE IF EXISTS bitacora_pago;
+
+-- 010 - Procedimientos: se borran con los tipos de sus parámetros
+DROP PROCEDURE IF EXISTS cancelar_inscripcion(INTEGER, DATE);
+DROP PROCEDURE IF EXISTS registrar_pago(INTEGER, DATE, VARCHAR);
+DROP PROCEDURE IF EXISTS registrar_inscripcion(INTEGER, INTEGER, INTEGER, DATE, NUMERIC);
 
 -- 007
 DROP TABLE IF EXISTS convocatoria;

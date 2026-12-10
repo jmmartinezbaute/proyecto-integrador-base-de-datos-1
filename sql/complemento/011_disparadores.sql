@@ -4,9 +4,41 @@
 -- ================================================================
 -- 011 - DISPARADORES
 -- ================================================================
+-- Un disparador son dos piezas: una función que devuelve TRIGGER y un
+-- CREATE TRIGGER que dice cuándo se ejecuta. Este archivo tiene cuatro:
+--
+--   Disparador          Tabla        Momento  Operación         Nivel
+--   trg_validar_cupo    inscripcion  BEFORE   INSERT o UPDATE   por fila
+--   trg_validar_edad    inscripcion  BEFORE   INSERT o UPDATE   por fila
+--   trg_proteger_pago   pago         BEFORE   DELETE            por fila
+--   trg_bitacora_pago   pago         AFTER    UPDATE de estado  por fila
+--
+-- Los tres BEFORE rechazan con RAISE EXCEPTION lo que viola una regla
+-- del negocio, antes de que la fila se escriba. El AFTER no rechaza
+-- nada: registra en la bitácora un cambio que ya quedó hecho.
+--
+-- Todos son por fila (FOR EACH ROW) porque cada uno revisa o registra
+-- los datos de una fila concreta (NEW u OLD). Un disparador por
+-- sentencia (FOR EACH STATEMENT) se ejecuta una sola vez aunque la
+-- sentencia cambie muchas filas, y no tiene NEW ni OLD.
+--
+-- Ninguno se aplaza (CREATE CONSTRAINT TRIGGER ... DEFERRABLE INITIALLY
+-- DEFERRED): cada uno puede decidir con la fila que llega y con lo que
+-- ya está guardado. Aplazar hace falta cuando la regla depende de algo
+-- que se inserta después dentro de la misma transacción; por ejemplo,
+-- exigir que todo estudiante menor tenga acudiente, porque el
+-- estudiante se inserta antes que su fila en estudiante_acudiente.
 
--- Validación propuesta: no superar el número de inscripciones activas
--- permitido por el cupo del grupo al insertar o cambiar una inscripción.
+-- ----------------------------------------------------------------
+-- 1. trg_validar_cupo: un grupo no puede tener más inscripciones
+--    ACTIVAS que su cupo_maximo.
+--    - BEFORE: debe rechazar antes de que la inscripción se guarde.
+--    - INSERT o UPDATE OF id_grupo, estado: solo cuando llega una
+--      inscripción nueva, cambia de grupo o vuelve a estar ACTIVA;
+--      cambiar otra columna no altera el cupo.
+--    - Por fila: cada inscripción tiene su propio grupo y estado.
+--    - No se aplaza: se decide con la fila que llega.
+-- ----------------------------------------------------------------
 CREATE OR REPLACE FUNCTION fn_validar_cupo()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -24,9 +56,13 @@ BEGIN
         v_id_anterior := OLD.id_inscripcion;
     END IF;
 
-    -- Actualización sin cambio de valor: serializa las reservas de cupo
-    -- del mismo grupo; una transacción con snapshot antiguo puede fallar
-    -- con 40001 y debe reintentarse completa.
+    -- Dos usuarios a la vez: si dos personas inscriben al mismo tiempo
+    -- en el último cupo, las dos contarían 19 de 20 y el grupo quedaría
+    -- con 21. Este UPDATE no cambia el valor, pero bloquea la fila del
+    -- grupo: la segunda transacción espera a que la primera termine y
+    -- luego cuenta bien. Además trae el cupo en v_cupo.
+    -- (En REPEATABLE READ o SERIALIZABLE la segunda puede fallar con el
+    -- error 40001; en ese caso se repite la transacción completa.)
     UPDATE grupo SET cupo_maximo = cupo_maximo
     WHERE id_grupo = NEW.id_grupo
     RETURNING cupo_maximo INTO v_cupo;
@@ -53,9 +89,17 @@ BEFORE INSERT OR UPDATE OF id_grupo, estado ON inscripcion
 FOR EACH ROW
 EXECUTE FUNCTION fn_validar_cupo();
 
--- Validación propuesta: edad deportiva por año calendario de inscripción.
--- Se toma la edad que cumple el estudiante al 31 de diciembre de ese año.
--- Es una decisión adicional compatible con las categorías y las semillas.
+-- ----------------------------------------------------------------
+-- 2. trg_validar_edad: la edad del estudiante debe estar dentro de la
+--    categoría del grupo. Se usa la edad deportiva: la que cumple en
+--    el año de la inscripción (año de inscripción - año de nacimiento).
+--    - BEFORE: debe rechazar antes de que la inscripción se guarde.
+--    - INSERT o UPDATE OF id_estudiante, id_grupo, fecha_inscripcion,
+--      estado: las columnas de las que depende la edad o la categoría.
+--    - Por fila: cada inscripción es de un estudiante y un grupo.
+--    - No se aplaza: el estudiante y el grupo ya existen cuando llega
+--      la inscripción (las FK lo exigen).
+-- ----------------------------------------------------------------
 CREATE OR REPLACE FUNCTION fn_validar_edad()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -101,14 +145,19 @@ ON inscripcion
 FOR EACH ROW
 EXECUTE FUNCTION fn_validar_edad();
 
--- RN-13: los pagos incorrectos se anulan, no se eliminan.
+-- ----------------------------------------------------------------
+-- 3. trg_proteger_pago (RN-13): los pagos no se eliminan; un pago
+--    erróneo se marca ANULADO.
+--    - BEFORE DELETE: debe impedir el borrado antes de que ocurra.
+--    - Por fila: el mensaje dice qué pago se intentó borrar (OLD).
+--    - No se aplaza: no depende de ninguna otra fila.
+-- ----------------------------------------------------------------
 CREATE OR REPLACE FUNCTION fn_proteger_pago()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 BEGIN
     RAISE EXCEPTION 'No se puede eliminar el pago %. Debe anularse', OLD.id_pago;
-    RETURN OLD;
 END;
 $$;
 
@@ -117,3 +166,58 @@ CREATE TRIGGER trg_proteger_pago
 BEFORE DELETE ON pago
 FOR EACH ROW
 EXECUTE FUNCTION fn_proteger_pago();
+
+-- ----------------------------------------------------------------
+-- 4. trg_bitacora_pago: deja constancia de cada cambio de estado de
+--    un pago (PENDIENTE -> PAGADO, PENDIENTE -> ANULADO...): qué pago,
+--    cómo estaba, cómo quedó, cuándo y qué usuario de la base lo hizo.
+--    - AFTER: se ejecuta cuando el cambio ya pasó todas las
+--      validaciones (CHECK, FK y disparadores BEFORE). Así solo se
+--      registra lo que de verdad quedó guardado.
+--    - UPDATE OF estado: solo interesa el cambio de estado.
+--    - Por fila: cada pago tiene su propio estado anterior (OLD) y
+--      nuevo (NEW). Por sentencia no se tendría NEW ni OLD.
+--    - No se aplaza: registra en el mismo momento del cambio. Si la
+--      transacción se deshace con ROLLBACK, la fila de la bitácora
+--      también se deshace, porque es parte de la misma transacción.
+-- ----------------------------------------------------------------
+
+-- Tabla auxiliar de la bitácora. No es parte del modelo del club: solo
+-- la llena este disparador. El id lo genera la base (IDENTITY) porque
+-- quien inserta es el disparador y nadie le pasa un id.
+-- IF NOT EXISTS: este archivo se puede volver a ejecutar sin perder lo
+-- que ya está registrado.
+CREATE TABLE IF NOT EXISTS bitacora_pago (
+    id_bitacora     INTEGER      GENERATED ALWAYS AS IDENTITY,
+    id_pago         INTEGER      NOT NULL,
+    estado_anterior VARCHAR(15)  NOT NULL,
+    estado_nuevo    VARCHAR(15)  NOT NULL,
+    fecha_cambio    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    usuario         VARCHAR(63)  NOT NULL DEFAULT CURRENT_USER,
+    CONSTRAINT pk_bitacora_pago PRIMARY KEY (id_bitacora),
+    -- Los pagos no se borran (trg_proteger_pago), así que la bitácora
+    -- nunca queda apuntando a un pago que no existe
+    CONSTRAINT fk_bitacora_pago FOREIGN KEY (id_pago)
+        REFERENCES pago (id_pago) ON DELETE RESTRICT
+);
+
+CREATE OR REPLACE FUNCTION fn_registrar_bitacora_pago()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    -- Solo se registra si el estado cambió de verdad
+    IF NEW.estado <> OLD.estado THEN
+        INSERT INTO bitacora_pago (id_pago, estado_anterior, estado_nuevo)
+        VALUES (NEW.id_pago, OLD.estado, NEW.estado);
+    END IF;
+    -- En un disparador AFTER el valor devuelto se ignora
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_bitacora_pago ON pago;
+CREATE TRIGGER trg_bitacora_pago
+AFTER UPDATE OF estado ON pago
+FOR EACH ROW
+EXECUTE FUNCTION fn_registrar_bitacora_pago();
