@@ -2,7 +2,7 @@
 
 ## Alcance y método
 
-El análisis corresponde a las 28 tablas de las migraciones 001–007 de la versión corregida. Se emplean las dependencias funcionales (DF) que se desprenden de las claves, las reglas de negocio y el significado de los atributos; no se infieren DF por coincidencias en los datos semilla. Una clave candidata es una superclave mínima. La notación X → Y indica que dos filas que coinciden en X deben coincidir en Y.
+El análisis corresponde a las 28 tablas de las migraciones 001–007 de la versión corregida y a la tabla auxiliar `bitacora_pago`, que crea `sql/complemento/011_disparadores.sql` para el disparador AFTER. Se emplean las dependencias funcionales (DF) que se desprenden de las claves, las reglas de negocio y el significado de los atributos; no se infieren DF por coincidencias en los datos semilla. Una clave candidata es una superclave mínima. La notación X → Y indica que dos filas que coinciden en X deben coincidir en Y.
 
 - 1FN: atributos con valores escalares, sin grupos repetitivos; el parentesco y los horarios se registran en relaciones independientes.
 - 2FN: 1FN y ausencia de dependencias parciales de atributos no primos respecto de cualquier clave candidata.
@@ -284,9 +284,16 @@ El ID identifica cada otorgamiento; una beca puede aplicarse en distintos moment
 - `id_pago → id_inscripcion, id_beca_inscripcion, periodo_anio, periodo_mes, valor, valor_descuento, fecha_vencimiento, fecha_pago, metodo_pago, estado`.
 - `id_inscripcion, periodo_anio, periodo_mes → id_pago, id_beca_inscripcion, valor, valor_descuento, fecha_vencimiento, fecha_pago, metodo_pago, estado`.
 
-El período junto con la inscripción identifica el cobro. El valor es el importe neto histórico y valor_descuento es el descuento aplicado; no se recalculan desde tarifas actuales. Cuando hay beca aplicada, id_beca_inscripcion determina la inscripción asociada en beca_inscripcion; véase la excepción descrita abajo.
+- `id_beca_inscripcion → id_inscripcion` (en los pagos con beca: la beca aplicada es de una sola inscripción, la que figura en `beca_inscripcion`).
 
-**Verificación:** 1FN y 2FN para las DF globales de las claves; BCNF/3FN bajo esas DF. La dependencia semántica condicionada por la beca aplicada introduce una redundancia de relación que se documenta como excepción; no se declara BCNF incondicional para el conjunto de reglas del negocio.
+El período junto con la inscripción identifica el cobro. El valor es el importe neto histórico y valor_descuento es el descuento aplicado; no se recalculan desde tarifas actuales.
+
+**Verificación:** 1FN; 2FN, porque ningún atributo no primo depende de una parte de la clave compuesta. **Cumple 3FN pero no BCNF**, por la DF `id_beca_inscripcion → id_inscripcion`:
+
+- **3FN sí:** el determinante `id_beca_inscripcion` no es superclave, pero el atributo dependiente `id_inscripcion` es primo (forma parte de la clave candidata `(id_inscripcion, periodo_anio, periodo_mes)`), que es la condición que admite la 3FN.
+- **BCNF no:** la BCNF exige que todo determinante sea superclave, y `id_beca_inscripcion` no lo es (varios cobros de distintos meses usan la misma beca).
+
+Por qué se deja así, en la sección siguiente.
 
 ### 21. `entrenamiento`
 
@@ -399,9 +406,29 @@ Partido e inscripción identifican una convocatoria; ni partido ni inscripción 
 
 **Verificación:** 1FN; sin dependencias parciales de atributos no primos (2FN); las DF no triviales documentadas tienen determinantes que son claves candidatas, por lo que cumple 3FN y BCNF bajo dichas DF.
 
-## Excepción y alcance de la integridad en pago
+### 29. `bitacora_pago` (tabla auxiliar del disparador AFTER)
 
-El valor neto y descuento se conservan como hechos históricos del cobro (RN-29 y RN-30). Una tarifa o porcentaje actual puede cambiar sin alterar cobros ya emitidos. No se presume una DF global desde el tipo de beca hacia el valor del pago. La referencia opcional `id_beca_inscripcion` relaciona el pago con un otorgamiento, cuyo `id_inscripcion` se guarda también en `pago` porque todos los cobros, incluso los que no tienen beca, requieren una inscripción. Para filas con beca, existe la DF semántica `id_beca_inscripcion → id_inscripcion`, a través de `beca_inscripcion`; no es una DF global clásica para filas sin beca (NULL). La redundancia condicionada facilita una relación obligatoria uniforme y conserva el historial. Las dos FK independientes no impiden que un pago referencie una beca otorgada a otra inscripción. La comprobación de coherencia se debe hacer en la aplicación o con una restricción adicional en una migración posterior si se decide reforzarla. No se modifica el DDL original en esta auditoría.
+**Clave primaria declarada:** `id_bitacora` (la genera la base con IDENTITY).  
+**Claves candidatas:** `(id_bitacora)`.
+
+**DF relevantes:**
+
+- `id_bitacora → id_pago, estado_anterior, estado_nuevo, fecha_cambio, usuario`.
+
+Cada fila es un cambio de estado de un pago. Un mismo pago puede cambiar varias veces (por ejemplo, PENDIENTE → PAGADO y luego PAGADO → ANULADO), así que `id_pago` no es clave; tampoco se supone que `(id_pago, fecha_cambio)` sea única. No se copian datos del pago (valor, inscripción): se consultan con un JOIN por `id_pago`.
+
+**Verificación:** 1FN; sin dependencias parciales (la clave es simple); la única DF no trivial tiene como determinante la clave, por lo que cumple 3FN y BCNF.
+
+## Por qué `pago` se deja en 3FN y no en BCNF
+
+Para llevar `pago` a BCNF habría que sacar `id_beca_inscripcion` a una tabla aparte, por ejemplo `pago_beca(id_pago, id_beca_inscripcion)`. Se decidió no hacerlo por estas razones:
+
+1. **Todo cobro necesita su inscripción, tenga beca o no.** `id_inscripcion` no se puede quitar de `pago`: la mayoría de los cobros no tiene beca y solo se pueden ligar a la inscripción por esa columna. Además, `(id_inscripcion, periodo_anio, periodo_mes)` es la clave que impide cobrar dos veces el mismo mes (RN-09).
+2. **La redundancia es pequeña y controlada.** Solo se repite la inscripción en los pagos con beca, y el valor y el descuento se guardan a propósito como hechos históricos del cobro (RN-29 y RN-30): si mañana cambia el porcentaje de una beca, los cobros ya emitidos no cambian.
+3. **La descomposición no resolvería la regla.** Con la tabla aparte, la regla "la beca aplicada debe ser de la misma inscripción del cobro" seguiría involucrando dos tablas, y cada consulta de pagos con descuento necesitaría un JOIN más.
+4. **La 3FN es el nivel exigido** y la conserva: no hay dependencias parciales ni transitivas hacia atributos no primos.
+
+Lo que las dos FK no garantizan es que un pago use una beca otorgada a otra inscripción. Esa coherencia se debe validar en la aplicación o, si se decide reforzarla, con un disparador BEFORE en `pago`.
 
 ## Decisiones de diseño
 
@@ -413,4 +440,4 @@ El valor neto y descuento se conservan como hechos históricos del cobro (RN-29 
 
 ## Conclusión
 
-Las 28 relaciones presentan atributos escalares y claves explícitas; 27 cumplen BCNF respecto de las dependencias documentadas y pago conserva la excepción condicionada explicada. No se identifican otras dependencias parciales o transitivas con determinante no clave en el alcance analizado. La verificación se realiza contra el esquema y las reglas de negocio, no exclusivamente contra una muestra de registros.
+Las 28 tablas del modelo tienen atributos escalares y claves explícitas. 27 cumplen BCNF respecto de las dependencias documentadas; `pago` cumple 3FN pero no BCNF, por la dependencia `id_beca_inscripcion → id_inscripcion`, y se dejó así por las razones explicadas arriba. La tabla auxiliar `bitacora_pago` cumple BCNF. No se identifican otras dependencias parciales o transitivas con determinante no clave en el alcance analizado. La verificación se realiza contra el esquema y las reglas de negocio, no exclusivamente contra una muestra de registros.
